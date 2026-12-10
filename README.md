@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MONABAH storefront
 
-## Getting Started
+A responsive MONABAH bag storefront built with Next.js App Router, TypeScript, and Tailwind CSS. Product prices are shown in PKR; the hoodie collection is marked as coming soon.
 
-First, run the development server:
+## Run locally
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Current experience
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Responsive brand homepage with the live bag collection and a dedicated Hoodies “Coming soon” state.
+- Supplied MONABAH logo in the navigation, plus a branded route loading screen.
+- Full-width rotating homepage banner with manual controls and reduced-motion support.
+- Search suggestions, wishlist toggles, and a shopping-bag drawer with quantity controls.
+- Shopping-bag contents persist in the current browser using localStorage.
+- About and contact pages, with a WhatsApp contact form and `help@monabah.com`.
+- Product imagery is served from the local product assets and connected CMS.
+- Complimentary shipping is offered on orders over PKR 10,000.
+- Metadata, Open Graph defaults, `robots.txt`, and `sitemap.xml` are configured for `monabah.com`.
 
-## Learn More
+## Production integrations still required
 
-To learn more about Next.js, take a look at the following resources:
+The storefront reads active bag products, prices, descriptions, inventory availability, and product images from the separate CMS at request time. Configure `CMS_API_URL` in the storefront environment to the CMS origin. Keep the CMS on persistent Node.js hosting and persist its `storage/` directory.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Checkout still creates an email order request; it does not reserve stock, create CMS orders, or process payments. Configure payment, shipping, order submission, and customer account features before accepting real orders. Replace the `monabah.com` metadata with the store's production domain when ready.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+For local development, put `CMS_API_URL=http://localhost:3001` in the storefront's root `.env.local` and restart the storefront after changing it. In production, set it to the deployed CMS origin in the storefront host's environment settings.
 
-## Deploy on Vercel
+## Validation
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run lint
+npm run build
+```
