@@ -15,7 +15,8 @@ Open [http://localhost:3000](http://localhost:3000).
 
 - Responsive brand homepage with the live bag collection and a dedicated Hoodies “Coming soon” state.
 - Supplied MONABAH logo in the navigation, plus a branded route loading screen.
-- Full-width rotating homepage banner with manual controls and reduced-motion support.
+- Full-width rotating homepage banner with responsive high-resolution images, manual controls, and reduced-motion support.
+- Branded MONABAH favicon based on the supplied monogram.
 - Search suggestions, wishlist toggles, and a shopping-bag drawer with quantity controls.
 - Shopping-bag contents persist in the current browser using localStorage.
 - About and contact pages, with a WhatsApp contact form and `help@monabah.com`.

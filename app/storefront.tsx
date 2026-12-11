@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import MobileMenu from "./mobile-menu";
 import {
   addToCart as addProductToCart,
   getCartSnapshot,
@@ -23,6 +24,7 @@ type Filter = "All" | Category;
 const heroSlides = [
   {
     image: "/hero/monabah-editorial-1.webp",
+    desktopImage: "/hero/monabah-editorial-1-desktop.webp",
     mobileImageClass: "hero-slider__image--one",
     alt: "Model carrying a light-toned handbag in a warm, neutral setting",
     eyebrow: "Everyday, considered",
@@ -33,6 +35,7 @@ const heroSlides = [
   },
   {
     image: "/hero/monabah-editorial-2.webp",
+    desktopImage: "/hero/monabah-editorial-2-desktop.webp",
     mobileImageClass: "hero-slider__image--two",
     alt: "Model carrying a blue handbag on a sunlit city street",
     eyebrow: "Your day, your way",
@@ -43,6 +46,7 @@ const heroSlides = [
   },
   {
     image: "/hero/monabah-editorial-3.webp",
+    desktopImage: "/hero/monabah-editorial-3-desktop.webp",
     mobileImageClass: "hero-slider__image--three",
     alt: "Model with a soft pink handbag in a relaxed courtyard",
     eyebrow: "A little more you",
@@ -273,6 +277,13 @@ export default function Storefront({ products }: { products: Product[] }) {
             <Link href="/contact">Contact</Link>
           </nav>
           <div className="header-actions">
+            <MobileMenu items={[
+              { label: "Shop all", href: "#shop", onClick: () => setFilter("All") },
+              { label: "Bags", href: "#shop", onClick: () => setFilter("Bags") },
+              { label: "Hoodies", href: "#shop", onClick: () => setFilter("Hoodies") },
+              { label: "About us", href: "/about" },
+              { label: "Contact", href: "/contact" },
+            ]} />
             <button
               className="icon-button"
               type="button"
@@ -348,14 +359,18 @@ export default function Storefront({ products }: { products: Product[] }) {
               key={slide.image}
               aria-hidden={index !== activeHeroSlide}
             >
-              <Image
-                src={slide.image}
-                alt={slide.alt}
-                fill
-                priority={index === 0}
-                sizes="100vw"
-                unoptimized
-              />
+              <picture className="hero-slider__picture">
+                <source media="(min-width: 621px)" srcSet={slide.desktopImage} />
+                <Image
+                  src={slide.image}
+                  alt={slide.alt}
+                  fill
+                  loading={index === 0 ? "eager" : "lazy"}
+                  fetchPriority={index === 0 ? "high" : "auto"}
+                  sizes="100vw"
+                  unoptimized
+                />
+              </picture>
             </div>
           ))}
         </div>

@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import MobileMenu from "./mobile-menu";
 
 export default function SitePageLayout({ children }: { children: ReactNode }) {
   return (
@@ -29,6 +30,11 @@ export default function SitePageLayout({ children }: { children: ReactNode }) {
             <Link href="/about">About us</Link>
             <Link href="/contact">Contact</Link>
           </nav>
+          <MobileMenu items={[
+            { label: "Shop", href: "/#shop" },
+            { label: "About us", href: "/about" },
+            { label: "Contact", href: "/contact" },
+          ]} />
         </div>
       </header>
       {children}

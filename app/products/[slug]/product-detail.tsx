@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import MobileMenu from "../../mobile-menu";
 import {
   addToCart,
   getCartSnapshot,
@@ -164,15 +165,24 @@ export default function ProductDetail({
             <Link href="/about">About us</Link>
             <Link href="/contact">Contact</Link>
           </nav>
-          <button
-            className="icon-button bag-button"
-            type="button"
-            aria-label={`Open shopping bag, ${cartCount} items`}
-            onClick={() => setCartOpen(true)}
-          >
-            <BagIcon />
-            <span className="bag-count">{cartCount}</span>
-          </button>
+          <div className="header-actions">
+            <MobileMenu items={[
+              { label: "Shop all", href: "/#shop" },
+              { label: "Bags", href: "/#shop" },
+              { label: "Hoodies", href: "/#shop" },
+              { label: "About us", href: "/about" },
+              { label: "Contact", href: "/contact" },
+            ]} />
+            <button
+              className="icon-button bag-button"
+              type="button"
+              aria-label={`Open shopping bag, ${cartCount} items`}
+              onClick={() => setCartOpen(true)}
+            >
+              <BagIcon />
+              <span className="bag-count">{cartCount}</span>
+            </button>
+          </div>
         </div>
       </header>
 
