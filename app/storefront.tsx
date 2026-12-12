@@ -252,11 +252,6 @@ export default function Storefront({
     );
   }
 
-  const orderSummary = cart
-    .map((item) => `${item.name}${item.optionLabel ? ` (${item.optionLabel})` : ""} x ${item.quantity} — ${formatPrice(item.price * item.quantity)}`)
-    .join("\n");
-  const checkoutHref = `mailto:help@monabah.com?subject=${encodeURIComponent("MONABAH order request")}&body=${encodeURIComponent(`Hello MONABAH,\n\nI would like to place an order:\n${orderSummary}\n\nSubtotal: ${formatPrice(subtotal)}\n\nPlease confirm shipping and payment options. Orders over ${formatPrice(FREE_SHIPPING_THRESHOLD)} qualify for complimentary shipping.\n\nName:\nShipping address:\nPhone:`)}`;
-
   return (
     <main>
       <div className="announcement">
@@ -672,14 +667,15 @@ export default function Storefront({
                     <strong>{formatPrice(subtotal)}</strong>
                   </div>
                   <p>Shipping and any applicable taxes are confirmed with your order.</p>
-                  <a
+                  <Link
                     className="button button--dark checkout-button"
-                    href={checkoutHref}
+                    href="/checkout"
+                    onClick={() => setCartOpen(false)}
                   >
-                    Request order by email <Icon name="arrow" size={17} />
-                  </a>
+                    Proceed to checkout <Icon name="arrow" size={17} />
+                  </Link>
                   <p className="checkout-note">
-                    Secure online payment is not connected yet. We’ll confirm shipping and payment by email.
+                    Cash on delivery, bank transfer, and Easypaisa are available.
                   </p>
                   <button
                     className="continue-shopping"

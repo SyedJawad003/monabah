@@ -201,3 +201,7 @@ export function updateCartQuantity(
       .filter((item) => item.quantity > 0);
   });
 }
+
+export function clearCart() {
+  updateCartStore(() => []);
+}

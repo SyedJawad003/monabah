@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import MobileMenu from "../../mobile-menu";
 import {
@@ -15,6 +16,8 @@ import {
 import {
   formatPrice,
   FREE_SHIPPING_THRESHOLD,
+  paymentMethods,
+  type PaymentMethod,
   type Product,
 } from "../../store-catalog";
 
@@ -51,6 +54,7 @@ export default function ProductDetail({
   product: Product;
   products: Product[];
 }) {
+  const router = useRouter();
   const cart = useSyncExternalStore(
     subscribeToCart,
     getCartSnapshot,
@@ -60,6 +64,7 @@ export default function ProductDetail({
   const [quantity, setQuantity] = useState(1);
   const [cartOpen, setCartOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash_on_delivery");
   const [selectedGalleryImage, setSelectedGalleryImage] = useState({
     productId: product.id,
     index: 0,
@@ -129,13 +134,8 @@ export default function ProductDetail({
     }
 
     setNotice(`${product.name} added to your bag`);
-    if (openCart) setCartOpen(true);
+    if (openCart) router.push(`/checkout?payment=${paymentMethod}`);
   }
-
-  const orderSummary = cart
-    .map((item) => `${item.name} (${item.optionLabel}) x ${item.quantity} — ${formatPrice(item.price * item.quantity)}`)
-    .join("\n");
-  const checkoutHref = `mailto:help@monabah.com?subject=${encodeURIComponent("MONABAH order request")}&body=${encodeURIComponent(`Hello MONABAH,\n\nI would like to place an order:\n${orderSummary}\n\nSubtotal: ${formatPrice(subtotal)}\n\nPlease confirm shipping and payment options. Orders over ${formatPrice(FREE_SHIPPING_THRESHOLD)} qualify for complimentary shipping.\n\nName:\nShipping address:\nPhone:`)}`;
 
   return (
     <main className="product-page">
@@ -313,6 +313,31 @@ export default function ProductDetail({
             {isOutOfStock ? "Sold out" : <>Buy it now <ArrowIcon /></>}
           </button>
 
+          <fieldset className="product-payment-picker">
+            <legend>Payment method</legend>
+            {paymentMethods.map((method) => (
+              <label key={method}>
+                <input
+                  type="radio"
+                  name="product-payment-method"
+                  value={method}
+                  checked={paymentMethod === method}
+                  onChange={() => setPaymentMethod(method)}
+                />
+                <span>
+                  {method === "cash_on_delivery"
+                    ? "Cash on delivery"
+                    : method === "bank_transfer"
+                      ? "Bank transfer"
+                      : "Easypaisa"}
+                </span>
+              </label>
+            ))}
+            {paymentMethod !== "cash_on_delivery" && (
+              <p>Transfer instructions will be shared after you place your order.</p>
+            )}
+          </fieldset>
+
           <div className="product-assurances">
             <span>✦ Considered everyday design</span>
             <span>✦ Questions? <Link href="/contact">We’re here to help</Link></span>
@@ -413,8 +438,8 @@ export default function ProductDetail({
                 <div className="cart-drawer__footer">
                   <div className="cart-subtotal"><span>Subtotal</span><strong>{formatPrice(subtotal)}</strong></div>
                   <p>Shipping and any applicable taxes are confirmed with your order.</p>
-                  <a className="button button--dark checkout-button" href={checkoutHref}>Request order by email <ArrowIcon /></a>
-                  <p className="checkout-note">Secure online payment is not connected yet. We’ll confirm shipping and payment by email.</p>
+                  <Link className="button button--dark checkout-button" href="/checkout" onClick={() => setCartOpen(false)}>Proceed to checkout <ArrowIcon /></Link>
+                  <p className="checkout-note">Cash on delivery, bank transfer, and Easypaisa are available.</p>
                   <button className="continue-shopping" type="button" onClick={() => setCartOpen(false)}>Keep browsing</button>
                 </div>
               </>

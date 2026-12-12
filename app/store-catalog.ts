@@ -1,4 +1,6 @@
 export type Category = "Bags" | "Hoodies";
+export const paymentMethods = ["cash_on_delivery", "bank_transfer", "easypaisa"] as const;
+export type PaymentMethod = (typeof paymentMethods)[number];
 
 export type Product = {
   id: string;

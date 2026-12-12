@@ -1,6 +1,13 @@
 import "server-only";
-import { neon } from "@neondatabase/serverless";
-import { productPresentation, type Category, type Product } from "./store-catalog";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { neon, Pool, type PoolClient } from "@neondatabase/serverless";
+import {
+  paymentMethods,
+  productPresentation,
+  type Category,
+  type PaymentMethod,
+  type Product,
+} from "./store-catalog";
 
 const uploadedImagePattern =
   /^\/api\/uploads\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|jpg|webp))$/;
@@ -24,13 +31,34 @@ export type StorefrontOrder = {
   status: OrderStatus;
   subtotalCents: number;
   createdAt: string;
+  shippedAt: string | null;
+  deliveredAt: string | null;
+  trackingNumber: string | null;
+  paymentMethod: PaymentMethod;
   items: {
     name: string;
     sku: string;
+    optionLabel: string;
     quantity: number;
     unitPriceCents: number;
   }[];
 };
+
+export type CustomerOrderInput = {
+  customerName: string;
+  email: string;
+  phone: string;
+  shippingAddress: string;
+  paymentMethod: PaymentMethod;
+  items: { productSlug: string; quantity: number; optionLabel: string }[];
+};
+
+export class OrderSubmissionError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "OrderSubmissionError";
+  }
+}
 
 function isRecord(value: unknown): value is DatabaseRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -50,6 +78,10 @@ function databaseInteger(value: unknown, field: string) {
     throw new Error(`The storefront database returned an invalid ${field} value.`);
   }
   return parsed;
+}
+
+function isPaymentMethod(value: unknown): value is PaymentMethod {
+  return paymentMethods.some((method) => method === value);
 }
 
 function parseProduct(value: unknown): Product {
@@ -181,46 +213,206 @@ export async function getStorefrontImageUrl(filename: string): Promise<string | 
   return imageUrl;
 }
 
-export async function getStorefrontOrder(id: string): Promise<StorefrontOrder | null> {
+export async function createCustomerOrder(input: CustomerOrderInput): Promise<string> {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error("DATABASE_URL is not configured for the storefront.");
+
+  const pool = new Pool({ connectionString: databaseUrl });
+  let client: PoolClient | undefined;
+  let transactionStarted = false;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+    transactionStarted = true;
+
+    const slugs = [...new Set(input.items.map((item) => item.productSlug))];
+    const productResult = await client.query(
+      `SELECT id, slug, name, sku, price_cents, stock
+       FROM products
+       WHERE slug = ANY($1::text[]) AND status = 'active'
+       ORDER BY slug
+       FOR UPDATE`,
+      [slugs],
+    );
+    if (productResult.rows.length !== slugs.length) {
+      throw new OrderSubmissionError("One or more products are no longer available.", 409);
+    }
+
+    const products = new Map(
+      productResult.rows.map((row) => {
+        const priceCents = databaseInteger(row.price_cents, "price_cents");
+        const stock = databaseInteger(row.stock, "stock");
+        if (
+          typeof row.id !== "string" ||
+          typeof row.slug !== "string" ||
+          typeof row.name !== "string" ||
+          typeof row.sku !== "string" ||
+          priceCents < 0 ||
+          stock < 0
+        ) {
+          throw new Error("The storefront database returned an invalid product for checkout.");
+        }
+        return [row.slug, { id: row.id, name: row.name, sku: row.sku, priceCents, stock }] as const;
+      }),
+    );
+
+    const quantities = new Map<string, number>();
+    let subtotalCents = 0;
+    for (const item of input.items) {
+      quantities.set(
+        item.productSlug,
+        (quantities.get(item.productSlug) ?? 0) + Number(item.quantity),
+      );
+      const product = products.get(item.productSlug);
+      if (!product) throw new OrderSubmissionError("A product is no longer available.", 409);
+      subtotalCents += product.priceCents * Number(item.quantity);
+    }
+    for (const [slug, quantity] of quantities) {
+      const product = products.get(slug);
+      if (!product || product.stock < quantity) {
+        throw new OrderSubmissionError(
+          `${product?.name ?? "A product"} no longer has enough stock.`,
+          409,
+        );
+      }
+    }
+    if (!Number.isSafeInteger(subtotalCents)) {
+      throw new OrderSubmissionError("The order total is outside the supported range.", 400);
+    }
+
+    const timestamp = new Date().toISOString();
+    const orderId = `MB-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const trackingToken = randomBytes(32).toString("hex");
+    const trackingTokenHash = createHash("sha256").update(trackingToken).digest("hex");
+    await client.query(
+      `INSERT INTO orders
+        (id, customer_name, email, phone, shipping_address, status, subtotal_cents,
+         payment_method, tracking_token_hash, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, 'processing', $6::bigint, $7, $8, $9, $10)`,
+      [
+        orderId,
+        input.customerName,
+        input.email,
+        input.phone,
+        input.shippingAddress,
+        Number(subtotalCents),
+        input.paymentMethod,
+        trackingTokenHash,
+        timestamp,
+        timestamp,
+      ],
+    );
+
+    for (const [index, item] of input.items.entries()) {
+      const product = products.get(item.productSlug);
+      if (!product) throw new OrderSubmissionError("A product is no longer available.", 409);
+      await client.query(
+        `INSERT INTO order_items
+          (id, order_id, product_id, product_name, sku, option_label, quantity, unit_price_cents, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::integer, $8::bigint, $9::integer)`,
+        [
+          randomUUID(),
+          orderId,
+          product.id,
+          product.name,
+          product.sku,
+          item.optionLabel,
+          Number(item.quantity),
+          Number(product.priceCents),
+          Number(index),
+        ],
+      );
+    }
+
+    for (const [slug, quantity] of quantities) {
+      const product = products.get(slug);
+      if (!product) throw new OrderSubmissionError("A product is no longer available.", 409);
+      await client.query(
+        "UPDATE products SET stock = stock - $1::integer, updated_at = $2 WHERE id = $3",
+        [Number(quantity), timestamp, product.id],
+      );
+      await client.query(
+        `INSERT INTO inventory_movements
+          (id, product_id, product_name, adjustment, reason, created_at)
+         VALUES ($1, $2, $3, $4::integer, $5, $6)`,
+        [
+          randomUUID(),
+          product.id,
+          product.name,
+          Number(-quantity),
+          `Order ${orderId}`,
+          timestamp,
+        ],
+      );
+    }
+
+    await client.query("COMMIT");
+    transactionStarted = false;
+    return trackingToken;
+  } catch (error) {
+    if (transactionStarted && client) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("Storefront order rollback failed:", rollbackError);
+      }
+    }
+    throw error;
+  } finally {
+    client?.release();
+    await pool.end();
+  }
+}
+
+export async function getTrackedOrder(token: string): Promise<StorefrontOrder | null> {
+  if (!/^[0-9a-f]{64}$/.test(token)) return null;
+  const tokenHash = createHash("sha256").update(token).digest("hex");
   const sql = getDatabase();
-  const orders = await sql`
-    SELECT id, status, subtotal_cents, created_at
-    FROM orders
-    WHERE id = ${id}
-    LIMIT 1
+  const rows = await sql`
+    SELECT o.id, o.status, o.subtotal_cents, o.payment_method, o.created_at,
+           o.shipped_at, o.delivered_at, o.tracking_number,
+           i.product_name, i.sku, i.option_label, i.quantity, i.unit_price_cents
+    FROM orders o
+    JOIN order_items i ON i.order_id = o.id
+    WHERE o.tracking_token_hash = ${tokenHash}
+    ORDER BY i.sort_order, i.id
   `;
-  const row = orders[0];
-  if (!row) return null;
+  const orderRow = rows[0];
+  if (!orderRow) return null;
   if (
-    !isRecord(row) ||
-    typeof row.id !== "string" ||
-    !isOrderStatus(row.status) ||
-    typeof row.created_at !== "string"
+    !isRecord(orderRow) ||
+    typeof orderRow.id !== "string" ||
+    !isOrderStatus(orderRow.status) ||
+    !isPaymentMethod(orderRow.payment_method) ||
+    typeof orderRow.created_at !== "string"
   ) {
-    throw new Error("The storefront database returned an invalid order record.");
+    throw new Error("The storefront database returned an invalid tracked order.");
   }
 
-  const items = await sql`
-    SELECT product_name, sku, quantity, unit_price_cents
-    FROM order_items
-    WHERE order_id = ${id}
-    ORDER BY sort_order, id
-  `;
-
   return {
-    id: row.id,
-    status: row.status,
-    subtotalCents: databaseInteger(row.subtotal_cents, "subtotal_cents"),
-    createdAt: row.created_at,
-    items: items.map((item) => {
-      if (!isRecord(item) || typeof item.product_name !== "string" || typeof item.sku !== "string") {
-        throw new Error("The storefront database returned an invalid order item.");
+    id: orderRow.id,
+    status: orderRow.status,
+    subtotalCents: databaseInteger(orderRow.subtotal_cents, "subtotal_cents"),
+    createdAt: orderRow.created_at,
+    shippedAt: typeof orderRow.shipped_at === "string" ? orderRow.shipped_at : null,
+    deliveredAt: typeof orderRow.delivered_at === "string" ? orderRow.delivered_at : null,
+    trackingNumber: typeof orderRow.tracking_number === "string" ? orderRow.tracking_number : null,
+    paymentMethod: orderRow.payment_method,
+    items: rows.map((row) => {
+      if (
+        !isRecord(row) ||
+        typeof row.product_name !== "string" ||
+        typeof row.sku !== "string" ||
+        typeof row.option_label !== "string"
+      ) {
+        throw new Error("The storefront database returned an invalid tracked order item.");
       }
       return {
-        name: item.product_name,
-        sku: item.sku,
-        quantity: databaseInteger(item.quantity, "quantity"),
-        unitPriceCents: databaseInteger(item.unit_price_cents, "unit_price_cents"),
+        name: row.product_name,
+        sku: row.sku,
+        optionLabel: row.option_label,
+        quantity: databaseInteger(row.quantity, "quantity"),
+        unitPriceCents: databaseInteger(row.unit_price_cents, "unit_price_cents"),
       };
     }),
   };
