@@ -17,12 +17,12 @@ export default function StorefrontError({
     <main role="alert">
       <h1>Unable to load the MONABAH storefront</h1>
       <p>
-        The CMS catalog may be temporarily unavailable. Please try again in a
+        The store catalog may be temporarily unavailable. Please try again in a
         moment.
       </p>
       <p>
-        If the problem continues, check that the CMS is running and that
-        CMS_API_URL points to its address.
+        If the problem continues, check that the Neon database is available and
+        that DATABASE_URL is configured.
       </p>
       <button type="button" onClick={retry}>
         Try again

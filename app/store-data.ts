@@ -1,43 +1,59 @@
 import "server-only";
-import { productPresentation, type Product } from "./store-catalog";
+import { neon } from "@neondatabase/serverless";
+import { productPresentation, type Category, type Product } from "./store-catalog";
 
 const uploadedImagePattern =
   /^\/api\/uploads\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|jpg|webp))$/;
+const publicBlobImagePattern =
+  /^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|jpg|webp))$/i;
 const staticImagePattern = /^\/products\/[a-z0-9-]+\.(?:svg|webp)$/;
+const imageFilenamePattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|jpg|webp)$/;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+type DatabaseRecord = Record<string, unknown>;
+
+const orderStatuses = ["processing", "shipped", "delivered", "cancelled"] as const;
+type OrderStatus = (typeof orderStatuses)[number];
+
+function isOrderStatus(value: unknown): value is OrderStatus {
+  return orderStatuses.some((status) => status === value);
+}
+
+export type StorefrontOrder = {
+  id: string;
+  status: OrderStatus;
+  subtotalCents: number;
+  createdAt: string;
+  items: {
+    name: string;
+    sku: string;
+    quantity: number;
+    unitPriceCents: number;
+  }[];
+};
+
+function isRecord(value: unknown): value is DatabaseRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function cmsApiUrl(path: string) {
-  const configuredUrl = process.env.CMS_API_URL;
-  if (!configuredUrl) {
-    throw new Error("CMS_API_URL is not configured for the storefront.");
+function getDatabase() {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) {
+    throw new Error("DATABASE_URL is not configured for the storefront.");
   }
+  return neon(databaseUrl);
+}
 
-  let baseUrl: URL;
-  try {
-    baseUrl = new URL(configuredUrl);
-  } catch (error) {
-    throw new Error("CMS_API_URL must be an absolute HTTP or HTTPS URL.", { cause: error });
+function databaseInteger(value: unknown, field: string) {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`The storefront database returned an invalid ${field} value.`);
   }
-
-  if (
-    (baseUrl.protocol !== "http:" && baseUrl.protocol !== "https:") ||
-    baseUrl.username ||
-    baseUrl.password ||
-    baseUrl.pathname !== "/" ||
-    baseUrl.search ||
-    baseUrl.hash
-  ) {
-    throw new Error("CMS_API_URL must be an HTTP or HTTPS origin without credentials or a path.");
-  }
-
-  return new URL(path, baseUrl.origin);
+  return parsed;
 }
 
 function parseProduct(value: unknown): Product {
-  if (!isRecord(value)) throw new Error("The CMS returned an invalid product record.");
+  if (!isRecord(value)) throw new Error("The storefront database returned an invalid product record.");
 
   const { slug, name, category, description, priceCents, imageUrl, stock, inStock } = value;
   if (
@@ -56,16 +72,19 @@ function parseProduct(value: unknown): Product {
     typeof inStock !== "boolean" ||
     inStock !== (stock > 0)
   ) {
-    throw new Error("The CMS returned a product with invalid storefront data.");
+    throw new Error("The storefront database returned a product with invalid storefront data.");
   }
 
   const uploadMatch = uploadedImagePattern.exec(imageUrl);
+  const blobMatch = publicBlobImagePattern.exec(imageUrl);
   const image = uploadMatch
     ? `/api/catalog/images/${uploadMatch[1]}`
-    : staticImagePattern.test(imageUrl)
-      ? imageUrl
-      : null;
-  if (!image) throw new Error(`The CMS returned an unsupported image for product "${slug}".`);
+    : blobMatch
+      ? `/api/catalog/images/${blobMatch[1]}`
+      : staticImagePattern.test(imageUrl)
+        ? imageUrl
+        : null;
+  if (!image) throw new Error(`The storefront database returned an unsupported image for product "${slug}".`);
 
   const presentation = Object.prototype.hasOwnProperty.call(productPresentation, slug)
     ? productPresentation[slug]
@@ -97,36 +116,112 @@ function parseProduct(value: unknown): Product {
   };
 }
 
+function parseProductRow(value: unknown): Product {
+  if (!isRecord(value)) throw new Error("The storefront database returned an invalid product record.");
+  const stock = databaseInteger(value.stock, "stock");
+  return parseProduct({
+    slug: value.slug,
+    name: value.name,
+    category: value.category,
+    description: value.description,
+    priceCents: databaseInteger(value.price_cents, "price_cents"),
+    imageUrl: value.image_url,
+    stock,
+    inStock: stock > 0,
+  });
+}
+
 export async function getStorefrontProducts(): Promise<Product[]> {
-  let response: Response;
-  try {
-    response = await fetch(cmsApiUrl("/api/storefront/products"), { cache: "no-store" });
-  } catch (error) {
-    throw new Error(
-      "Could not reach the MONABAH CMS catalog. Check CMS_API_URL and ensure the CMS is running.",
-      { cause: error },
-    );
-  }
+  const sql = getDatabase();
+  const rows = await sql`
+    SELECT slug, name, category, description, price_cents, image_url, stock
+    FROM products
+    WHERE status = 'active' AND category = 'Bags'
+    ORDER BY sku
+  `;
+  return rows.map(parseProductRow);
+}
 
-  if (!response.ok) {
-    throw new Error(`The MONABAH CMS catalog request failed with status ${response.status}.`);
-  }
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    throw new Error("The MONABAH CMS returned an invalid catalog response.", { cause: error });
-  }
-
-  if (!isRecord(payload) || !Array.isArray(payload.products)) {
-    throw new Error("The MONABAH CMS catalog response has an invalid shape.");
-  }
-
-  return payload.products.map(parseProduct);
+export async function getStorefrontCollections(): Promise<Category[]> {
+  const sql = getDatabase();
+  const rows = await sql`
+    SELECT DISTINCT category
+    FROM products
+    WHERE status = 'active'
+    ORDER BY category
+  `;
+  return rows.map((row) => {
+    if (!isRecord(row) || (row.category !== "Bags" && row.category !== "Hoodies")) {
+      throw new Error("The storefront database returned an invalid collection category.");
+    }
+    return row.category;
+  });
 }
 
 export async function getStorefrontProduct(slug: string) {
   const products = await getStorefrontProducts();
   return products.find((product) => product.id === slug);
+}
+
+export async function getStorefrontImageUrl(filename: string): Promise<string | null> {
+  if (!imageFilenamePattern.test(filename)) return null;
+
+  const sql = getDatabase();
+  const rows = await sql`
+    SELECT image_url
+    FROM products
+    WHERE status = 'active' AND image_url LIKE ${`%/${filename}`}
+    ORDER BY updated_at DESC
+    LIMIT 1
+  `;
+  const imageUrl = rows[0]?.image_url;
+  if (typeof imageUrl !== "string" || publicBlobImagePattern.exec(imageUrl)?.[1] !== filename) {
+    return null;
+  }
+  return imageUrl;
+}
+
+export async function getStorefrontOrder(id: string): Promise<StorefrontOrder | null> {
+  const sql = getDatabase();
+  const orders = await sql`
+    SELECT id, status, subtotal_cents, created_at
+    FROM orders
+    WHERE id = ${id}
+    LIMIT 1
+  `;
+  const row = orders[0];
+  if (!row) return null;
+  if (
+    !isRecord(row) ||
+    typeof row.id !== "string" ||
+    !isOrderStatus(row.status) ||
+    typeof row.created_at !== "string"
+  ) {
+    throw new Error("The storefront database returned an invalid order record.");
+  }
+
+  const items = await sql`
+    SELECT product_name, sku, quantity, unit_price_cents
+    FROM order_items
+    WHERE order_id = ${id}
+    ORDER BY sort_order, id
+  `;
+
+  return {
+    id: row.id,
+    status: row.status,
+    subtotalCents: databaseInteger(row.subtotal_cents, "subtotal_cents"),
+    createdAt: row.created_at,
+    items: items.map((item) => {
+      if (!isRecord(item) || typeof item.product_name !== "string" || typeof item.sku !== "string") {
+        throw new Error("The storefront database returned an invalid order item.");
+      }
+      return {
+        name: item.product_name,
+        sku: item.sku,
+        quantity: databaseInteger(item.quantity, "quantity"),
+        unitPriceCents: databaseInteger(item.unit_price_cents, "unit_price_cents"),
+      };
+    }),
+  };
 }

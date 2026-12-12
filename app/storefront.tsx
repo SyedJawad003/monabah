@@ -148,7 +148,13 @@ function Icon({
   }
 }
 
-export default function Storefront({ products }: { products: Product[] }) {
+export default function Storefront({
+  products,
+  collections,
+}: {
+  products: Product[];
+  collections: Category[];
+}) {
   const cart = useSyncExternalStore(
     subscribeToCart,
     getCartSnapshot,
@@ -188,6 +194,10 @@ export default function Storefront({ products }: { products: Product[] }) {
   }, [cartOpen]);
 
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
+  const collectionFilters: Filter[] = [
+    "All",
+    ...new Set<Category>(["Bags", ...collections, "Hoodies"]),
+  ];
   const subtotal = cart.reduce(
     (total, item) => total + item.price * item.quantity,
     0,
@@ -426,7 +436,7 @@ export default function Storefront({ products }: { products: Product[] }) {
 
         <div className="shop-controls">
           <div className="filter-tabs" role="group" aria-label="Filter products">
-            {(["All", "Bags", "Hoodies"] as const).map((option) => (
+            {collectionFilters.map((option) => (
               <button
                 className={filter === option ? "is-active" : ""}
                 type="button"

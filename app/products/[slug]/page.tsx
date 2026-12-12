@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import ProductDetail from "./product-detail";
 import { getStorefrontProduct, getStorefrontProducts } from "../../store-data";
@@ -35,6 +36,7 @@ export default function ProductPage({ params }: ProductPageProps) {
 }
 
 async function ProductPageContent({ params }: ProductPageProps) {
+  await connection();
   const { slug } = await params;
   const products = await getStorefrontProducts();
   const product = products.find((item) => item.id === slug);

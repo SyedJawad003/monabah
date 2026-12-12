@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import Storefront from "./storefront";
-import { getStorefrontProducts } from "./store-data";
+import { getStorefrontCollections, getStorefrontProducts } from "./store-data";
 import Loading from "./loading";
 
 export const metadata: Metadata = {
@@ -46,6 +47,10 @@ export default function Home() {
 }
 
 async function StorefrontContent() {
-  const products = await getStorefrontProducts();
-  return <Storefront products={products} />;
+  await connection();
+  const [products, collections] = await Promise.all([
+    getStorefrontProducts(),
+    getStorefrontCollections(),
+  ]);
+  return <Storefront products={products} collections={collections} />;
 }

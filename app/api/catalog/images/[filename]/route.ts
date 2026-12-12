@@ -1,9 +1,8 @@
 import { connection } from "next/server";
-import { cmsApiUrl } from "@/app/store-data";
+import { getStorefrontImageUrl } from "@/app/store-data";
 
 const imageFilenamePattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|jpg|webp)$/;
-const contentTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 type RouteContext = { params: Promise<{ filename: string }> };
 
@@ -14,25 +13,14 @@ export async function GET(_request: Request, context: RouteContext) {
     return new Response(null, { status: 404 });
   }
 
-  const upstream = await fetch(
-    cmsApiUrl(`/api/storefront/images/${encodeURIComponent(filename)}`),
-    { cache: "no-store" },
-  );
-  if (upstream.status === 404) return new Response(null, { status: 404 });
-  if (!upstream.ok) {
-    throw new Error(`The CMS image request failed with status ${upstream.status}.`);
-  }
+  const imageUrl = await getStorefrontImageUrl(filename);
+  if (!imageUrl) return new Response(null, { status: 404 });
 
-  const contentType = upstream.headers.get("content-type");
-  if (!contentType || !contentTypes.has(contentType)) {
-    throw new Error("The CMS returned an unsupported product image type.");
-  }
-
-  return new Response(await upstream.arrayBuffer(), {
+  return new Response(null, {
+    status: 307,
     headers: {
-      "Content-Type": contentType,
+      Location: imageUrl,
       "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
-      "X-Content-Type-Options": "nosniff",
     },
   });
 }
