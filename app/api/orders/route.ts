@@ -83,8 +83,10 @@ export async function POST(request: Request) {
       paymentMethod,
       items,
     });
+    let confirmationEmailSent = false;
     try {
       await sendOrderConfirmationEmail(createdOrder);
+      confirmationEmailSent = true;
     } catch (emailError) {
       console.error("Order confirmation email could not be sent.", {
         orderCode: createdOrder.orderId,
@@ -94,6 +96,7 @@ export async function POST(request: Request) {
     return Response.json({
       orderId: createdOrder.orderId,
       trackingToken: createdOrder.trackingToken,
+      confirmationEmailSent,
     }, { status: 201 });
   } catch (error) {
     if (error instanceof OrderSubmissionError) {

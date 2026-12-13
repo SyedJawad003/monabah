@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import QRCode from "qrcode";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PaymentMethod } from "../../../store-catalog";
 import { formatPriceFromCents } from "../../../store-catalog";
 
@@ -25,6 +25,33 @@ type TrackedOrder = {
     unitPriceCents: number;
   }[];
 };
+
+type ConfirmationEmailNotice = {
+  email: string;
+  sent: boolean;
+};
+
+function parseConfirmationEmailNotice(value: string | null): ConfirmationEmailNotice | null {
+  if (!value) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "email" in parsed &&
+      typeof parsed.email === "string" &&
+      "sent" in parsed &&
+      typeof parsed.sent === "boolean"
+    ) {
+      return { email: parsed.email, sent: parsed.sent };
+    }
+    throw new Error("The saved order confirmation notice is invalid.");
+  } catch (storageError) {
+    console.error("Could not parse the order confirmation notice.", storageError);
+    return null;
+  }
+}
 
 const paymentLabels: Record<PaymentMethod, string> = {
   cash_on_delivery: "Cash on delivery",
@@ -48,6 +75,29 @@ export default function OrderTracking({ token }: { token: string }) {
   const [receiptError, setReceiptError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const hasOrder = useRef(false);
+
+  const noticeKey = `monabah:order-confirmation:${token}`;
+  const subscribeToEmailNotice = useCallback((onStoreChange: () => void) => {
+    window.addEventListener("monabah:order-confirmation", onStoreChange);
+    return () => window.removeEventListener("monabah:order-confirmation", onStoreChange);
+  }, []);
+  const getEmailNoticeSnapshot = useCallback(() => {
+    try {
+      return window.sessionStorage.getItem(noticeKey);
+    } catch (storageError) {
+      console.error("Could not load the order confirmation notice.", storageError);
+      return null;
+    }
+  }, [noticeKey]);
+  const savedEmailNotice = useSyncExternalStore(
+    subscribeToEmailNotice,
+    getEmailNoticeSnapshot,
+    () => null,
+  );
+  const emailNotice = useMemo(
+    () => parseConfirmationEmailNotice(savedEmailNotice),
+    [savedEmailNotice],
+  );
 
   const refreshOrder = useCallback(async () => {
     setRefreshing(true);
@@ -178,6 +228,18 @@ export default function OrderTracking({ token }: { token: string }) {
             ? error
             : "Your receipt and live order tracking are ready below."}
         </p>
+        {emailNotice && order && (
+          <p
+            className={`tracking-email-notice${emailNotice.sent ? "" : " tracking-email-notice--failed"}`}
+            role={emailNotice.sent ? "status" : "alert"}
+          >
+            {emailNotice.sent
+              ? "Order confirmation sent to your email address: "
+              : "Your order is confirmed, but we couldn’t send the confirmation email to "}
+            <strong>{emailNotice.email}</strong>
+            {!emailNotice.sent && ". Please contact MONABAH if you need help."}
+          </p>
+        )}
       </header>
 
       {order ? (

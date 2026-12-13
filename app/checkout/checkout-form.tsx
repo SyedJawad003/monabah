@@ -59,6 +59,7 @@ export default function CheckoutForm({ initialPayment }: { initialPayment: Payme
     }
 
     const formData = new FormData(event.currentTarget);
+    const customerEmail = String(formData.get("email") ?? "").trim();
     const streetAddress = String(formData.get("address") ?? "").trim();
     const city = String(formData.get("city") ?? "").trim();
     const postalCode = String(formData.get("postalCode") ?? "").trim();
@@ -70,7 +71,7 @@ export default function CheckoutForm({ initialPayment }: { initialPayment: Payme
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fullName: String(formData.get("customerName") ?? ""),
-          email: String(formData.get("email") ?? ""),
+          email: customerEmail,
           phone: String(formData.get("phone") ?? ""),
           streetAddress,
           city,
@@ -102,9 +103,24 @@ export default function CheckoutForm({ initialPayment }: { initialPayment: Payme
         !/^[0-9a-f]{64}$/.test(result.trackingToken) ||
         !("orderId" in result) ||
         typeof result.orderId !== "string" ||
-        !/^MB-[A-Z0-9-]+$/.test(result.orderId)
+        !/^MB-[A-Z0-9-]+$/.test(result.orderId) ||
+        !("confirmationEmailSent" in result) ||
+        typeof result.confirmationEmailSent !== "boolean"
       ) {
         throw new Error("We couldn’t verify the order confirmation. Please contact MONABAH before trying again.");
+      }
+
+      try {
+        window.sessionStorage.setItem(
+          `monabah:order-confirmation:${result.trackingToken}`,
+          JSON.stringify({
+            email: customerEmail,
+            sent: result.confirmationEmailSent,
+          }),
+        );
+        window.dispatchEvent(new Event("monabah:order-confirmation"));
+      } catch (storageError) {
+        console.error("Could not save the order confirmation notice.", storageError);
       }
 
       clearCart();

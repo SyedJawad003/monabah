@@ -2993,10 +2993,27 @@ a {
   line-height: 1.05;
 }
 
-.tracking-heading > p:last-child {
+.tracking-heading > p:not(.eyebrow) {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
+}
+
+.tracking-heading > .tracking-email-notice {
+  margin: 16px 0 0;
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  background: #faf8f5;
+  color: var(--ink);
+}
+
+.tracking-email-notice strong {
+  color: var(--gold);
+  overflow-wrap: anywhere;
+}
+
+.tracking-heading > .tracking-email-notice--failed {
+  border-color: #c99b8d;
 }
 
 .tracking-content {
