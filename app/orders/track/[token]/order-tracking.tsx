@@ -5,12 +5,13 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PaymentMethod } from "../../../store-catalog";
-import { formatPrice } from "../../../store-catalog";
+import { formatPriceFromCents } from "../../../store-catalog";
 
 type TrackedOrder = {
   id: string;
   status: "processing" | "shipped" | "delivered" | "cancelled";
   subtotalCents: number;
+  totalCents: number;
   createdAt: string;
   shippedAt: string | null;
   deliveredAt: string | null;
@@ -141,12 +142,12 @@ export default function OrderTracking({ token }: { token: string }) {
           y = 24;
         }
         pdf.text(lines, left, y);
-        pdf.text(formatPrice(item.unitPriceCents * item.quantity), 190, y, { align: "right" });
+        pdf.text(formatPriceFromCents(item.unitPriceCents * item.quantity), 190, y, { align: "right" });
         y += lines.length * 5 + 4;
       }
       y += 3;
       pdf.setFont("helvetica", "bold");
-      pdf.text(`Total: ${formatPrice(order.subtotalCents)}`, left, y);
+      pdf.text(`Total: ${formatPriceFromCents(order.totalCents)}`, left, y);
       y += 9;
       pdf.setFont("helvetica", "normal");
       pdf.text(`Status: ${order.status[0].toUpperCase()}${order.status.slice(1)}`, left, y);
@@ -203,13 +204,13 @@ export default function OrderTracking({ token }: { token: string }) {
                         Qty {item.quantity}
                       </small>
                     </span>
-                    <strong>{formatPrice(item.unitPriceCents * item.quantity)}</strong>
+                    <strong>{formatPriceFromCents(item.unitPriceCents * item.quantity)}</strong>
                   </div>
                 ))}
               </div>
               <div className="tracking-total">
                 <span>Total</span>
-                <strong>{formatPrice(order.subtotalCents)}</strong>
+                <strong>{formatPriceFromCents(order.totalCents)}</strong>
               </div>
               <p className="tracking-payment">
                 Payment method: <strong>{paymentLabels[order.paymentMethod]}</strong>

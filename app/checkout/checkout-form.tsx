@@ -59,10 +59,9 @@ export default function CheckoutForm({ initialPayment }: { initialPayment: Payme
     }
 
     const formData = new FormData(event.currentTarget);
-    const address = String(formData.get("address") ?? "").trim();
+    const streetAddress = String(formData.get("address") ?? "").trim();
     const city = String(formData.get("city") ?? "").trim();
     const postalCode = String(formData.get("postalCode") ?? "").trim();
-    const shippingAddress = [address, city, postalCode].filter(Boolean).join(", ");
     setBusy(true);
 
     try {
@@ -70,10 +69,12 @@ export default function CheckoutForm({ initialPayment }: { initialPayment: Payme
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          customerName: String(formData.get("customerName") ?? ""),
+          fullName: String(formData.get("customerName") ?? ""),
           email: String(formData.get("email") ?? ""),
           phone: String(formData.get("phone") ?? ""),
-          shippingAddress,
+          streetAddress,
+          city,
+          postalCode,
           paymentMethod,
           items: cart.map((item) => ({
             productSlug: item.id,
@@ -98,7 +99,10 @@ export default function CheckoutForm({ initialPayment }: { initialPayment: Payme
         result === null ||
         !("trackingToken" in result) ||
         typeof result.trackingToken !== "string" ||
-        !/^[0-9a-f]{64}$/.test(result.trackingToken)
+        !/^[0-9a-f]{64}$/.test(result.trackingToken) ||
+        !("orderId" in result) ||
+        typeof result.orderId !== "string" ||
+        !/^MB-[A-Z0-9-]+$/.test(result.orderId)
       ) {
         throw new Error("We couldn’t verify the order confirmation. Please contact MONABAH before trying again.");
       }

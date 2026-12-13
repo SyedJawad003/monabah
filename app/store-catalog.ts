@@ -70,3 +70,7 @@ export function formatPrice(price: number) {
     maximumFractionDigits: 2,
   }).format(price);
 }
+
+export function formatPriceFromCents(cents: number) {
+  return formatPrice(cents / 100);
+}

@@ -30,19 +30,22 @@ export async function POST(request: Request) {
   }
   if (!isRecord(body)) return errorResponse("Please enter valid checkout details.", 400);
 
-  const customerName = text(body.customerName, 120);
+  const fullName = text(body.fullName, 120);
   const email = text(body.email, 180).toLowerCase();
   const phone = text(body.phone, 50);
-  const shippingAddress = text(body.shippingAddress, 700);
+  const streetAddress = text(body.streetAddress, 450);
+  const city = text(body.city, 100);
+  const postalCode = text(body.postalCode, 20);
   const paymentMethod = body.paymentMethod;
   if (
-    customerName.length < 2 ||
+    fullName.length < 2 ||
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
     phone.length < 5 ||
-    shippingAddress.length < 10 ||
+    streetAddress.length < 5 ||
+    city.length < 2 ||
     !isPaymentMethod(paymentMethod)
   ) {
-    return errorResponse("Complete your name, valid email, phone, delivery address, and payment method.", 400);
+    return errorResponse("Complete your name, valid email, phone, street address, city, and payment method.", 400);
   }
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 25) {
     return errorResponse("Your bag must contain between 1 and 25 items to check out.", 400);
@@ -69,15 +72,17 @@ export async function POST(request: Request) {
   }
 
   try {
-    const trackingToken = await createCustomerOrder({
-      customerName,
+    const createdOrder = await createCustomerOrder({
+      fullName,
       email,
       phone,
-      shippingAddress,
+      streetAddress,
+      city,
+      postalCode,
       paymentMethod,
       items,
     });
-    return Response.json({ trackingToken }, { status: 201 });
+    return Response.json(createdOrder, { status: 201 });
   } catch (error) {
     if (error instanceof OrderSubmissionError) {
       return errorResponse(error.message, error.status);

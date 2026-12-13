@@ -30,6 +30,7 @@ export type StorefrontOrder = {
   id: string;
   status: OrderStatus;
   subtotalCents: number;
+  totalCents: number;
   createdAt: string;
   shippedAt: string | null;
   deliveredAt: string | null;
@@ -45,10 +46,12 @@ export type StorefrontOrder = {
 };
 
 export type CustomerOrderInput = {
-  customerName: string;
+  fullName: string;
   email: string;
   phone: string;
-  shippingAddress: string;
+  streetAddress: string;
+  city: string;
+  postalCode: string;
   paymentMethod: PaymentMethod;
   items: { productSlug: string; quantity: number; optionLabel: string }[];
 };
@@ -213,7 +216,9 @@ export async function getStorefrontImageUrl(filename: string): Promise<string | 
   return imageUrl;
 }
 
-export async function createCustomerOrder(input: CustomerOrderInput): Promise<string> {
+export async function createCustomerOrder(
+  input: CustomerOrderInput,
+): Promise<{ orderId: string; trackingToken: string }> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is not configured for the storefront.");
 
@@ -222,6 +227,31 @@ export async function createCustomerOrder(input: CustomerOrderInput): Promise<st
   let transactionStarted = false;
   try {
     client = await pool.connect();
+    await client.query(`
+      ALTER TABLE orders
+      ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'cash_on_delivery'
+      CHECK (payment_method IN ('cash_on_delivery', 'bank_transfer', 'easypaisa'))
+    `);
+    await client.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_token_hash TEXT");
+    await client.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_number TEXT");
+    await client.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipped_at TEXT");
+    await client.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at TEXT");
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS orders_tracking_token_hash
+      ON orders(tracking_token_hash)
+      WHERE tracking_token_hash IS NOT NULL
+    `);
+    await client.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS full_name TEXT");
+    await client.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS street_address TEXT");
+    await client.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS city TEXT");
+    await client.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS postal_code TEXT");
+    await client.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS total_cents BIGINT");
+    await client.query("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS product_slug TEXT NOT NULL DEFAULT ''");
+    await client.query("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS option_label TEXT NOT NULL DEFAULT ''");
+    await client.query("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0");
+    await client.query("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT ''");
+    await client.query("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant TEXT NOT NULL DEFAULT ''");
+    await client.query("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS price_cents BIGINT");
     await client.query("BEGIN");
     transactionStarted = true;
 
@@ -252,7 +282,7 @@ export async function createCustomerOrder(input: CustomerOrderInput): Promise<st
         ) {
           throw new Error("The storefront database returned an invalid product for checkout.");
         }
-        return [row.slug, { id: row.id, name: row.name, sku: row.sku, priceCents, stock }] as const;
+        return [row.slug, { id: row.id, slug: row.slug, name: row.name, sku: row.sku, priceCents, stock }] as const;
       }),
     );
 
@@ -284,17 +314,22 @@ export async function createCustomerOrder(input: CustomerOrderInput): Promise<st
     const orderId = `MB-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 8).toUpperCase()}`;
     const trackingToken = randomBytes(32).toString("hex");
     const trackingTokenHash = createHash("sha256").update(trackingToken).digest("hex");
+    const shippingAddress = [input.streetAddress, input.city, input.postalCode].filter(Boolean).join(", ");
     await client.query(
       `INSERT INTO orders
-        (id, customer_name, email, phone, shipping_address, status, subtotal_cents,
-         payment_method, tracking_token_hash, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, 'processing', $6::bigint, $7, $8, $9, $10)`,
+        (id, customer_name, full_name, email, phone, shipping_address, street_address, city, postal_code,
+         status, subtotal_cents, total_cents, payment_method, tracking_token_hash, created_at, updated_at)
+       VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, 'processing', $9::bigint, $10::bigint, $11, $12, $13, $14)`,
       [
         orderId,
-        input.customerName,
+        input.fullName,
         input.email,
         input.phone,
-        input.shippingAddress,
+        shippingAddress,
+        input.streetAddress,
+        input.city,
+        input.postalCode,
+        Number(subtotalCents),
         Number(subtotalCents),
         input.paymentMethod,
         trackingTokenHash,
@@ -308,12 +343,14 @@ export async function createCustomerOrder(input: CustomerOrderInput): Promise<st
       if (!product) throw new OrderSubmissionError("A product is no longer available.", 409);
       await client.query(
         `INSERT INTO order_items
-          (id, order_id, product_id, product_name, sku, option_label, quantity, unit_price_cents, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::integer, $8::bigint, $9::integer)`,
+          (id, order_id, product_id, product_slug, product_name, name, sku, option_label, variant,
+           quantity, unit_price_cents, price_cents, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $7, $8::integer, $9::bigint, $9::bigint, $10::integer)`,
         [
           randomUUID(),
           orderId,
           product.id,
+          product.slug,
           product.name,
           product.sku,
           item.optionLabel,
@@ -348,7 +385,7 @@ export async function createCustomerOrder(input: CustomerOrderInput): Promise<st
 
     await client.query("COMMIT");
     transactionStarted = false;
-    return trackingToken;
+    return { orderId, trackingToken };
   } catch (error) {
     if (transactionStarted && client) {
       try {
@@ -370,6 +407,7 @@ export async function getTrackedOrder(token: string): Promise<StorefrontOrder | 
   const sql = getDatabase();
   const rows = await sql`
     SELECT o.id, o.status, o.subtotal_cents, o.payment_method, o.created_at,
+           COALESCE(o.total_cents, o.subtotal_cents) AS total_cents,
            o.shipped_at, o.delivered_at, o.tracking_number,
            i.product_name, i.sku, i.option_label, i.quantity, i.unit_price_cents
     FROM orders o
@@ -393,6 +431,7 @@ export async function getTrackedOrder(token: string): Promise<StorefrontOrder | 
     id: orderRow.id,
     status: orderRow.status,
     subtotalCents: databaseInteger(orderRow.subtotal_cents, "subtotal_cents"),
+    totalCents: databaseInteger(orderRow.total_cents, "total_cents"),
     createdAt: orderRow.created_at,
     shippedAt: typeof orderRow.shipped_at === "string" ? orderRow.shipped_at : null,
     deliveredAt: typeof orderRow.delivered_at === "string" ? orderRow.delivered_at : null,
