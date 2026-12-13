@@ -32,6 +32,8 @@ The storefront reads active bag products, active product categories, and order s
 
 Bank and Easypaisa transfer instructions are shared by MONABAH after the order is placed; the storefront does not process online payments. Customer tracking links use an unguessable token and only expose order items and fulfilment status. The CMS and checkout automatically add/backfill the shared order tracking, delivery, total, and product-slug columns; no manual SQL migration is required. Configure shipping, transfer instructions, and payment reconciliation before accepting real orders. Replace the `monabah.com` metadata with the store's production domain when ready.
 
+Order confirmation emails are sent through Resend. Set `RESEND_API_KEY` and, if needed, `ORDER_FROM_EMAIL` in the storefront environment; set `NEXT_PUBLIC_SITE_URL` to the canonical tracking-link origin in production.
+
 For local development, put the Neon `DATABASE_URL` in the storefront's root `.env.local` and restart the storefront after changing it. In production, set it in the storefront host's environment settings.
 
 ## Validation

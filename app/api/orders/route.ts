@@ -4,6 +4,7 @@ import {
   type CustomerOrderInput,
 } from "@/app/store-data";
 import { paymentMethods, type PaymentMethod } from "@/app/store-catalog";
+import { sendOrderConfirmationEmail } from "@/app/lib/email";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -82,7 +83,18 @@ export async function POST(request: Request) {
       paymentMethod,
       items,
     });
-    return Response.json(createdOrder, { status: 201 });
+    try {
+      await sendOrderConfirmationEmail(createdOrder);
+    } catch (emailError) {
+      console.error("Order confirmation email could not be sent.", {
+        orderCode: createdOrder.orderId,
+        reason: emailError instanceof Error ? emailError.message : "Unknown email error.",
+      });
+    }
+    return Response.json({
+      orderId: createdOrder.orderId,
+      trackingToken: createdOrder.trackingToken,
+    }, { status: 201 });
   } catch (error) {
     if (error instanceof OrderSubmissionError) {
       return errorResponse(error.message, error.status);

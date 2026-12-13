@@ -56,6 +56,26 @@ export type CustomerOrderInput = {
   items: { productSlug: string; quantity: number; optionLabel: string }[];
 };
 
+export type SavedCustomerOrder = {
+  orderId: string;
+  trackingToken: string;
+  fullName: string;
+  email: string;
+  streetAddress: string;
+  city: string;
+  postalCode: string;
+  paymentMethod: PaymentMethod;
+  createdAt: string;
+  subtotalCents: number;
+  totalCents: number;
+  items: {
+    name: string;
+    variant: string;
+    quantity: number;
+    unitPriceCents: number;
+  }[];
+};
+
 export class OrderSubmissionError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
@@ -218,7 +238,7 @@ export async function getStorefrontImageUrl(filename: string): Promise<string | 
 
 export async function createCustomerOrder(
   input: CustomerOrderInput,
-): Promise<{ orderId: string; trackingToken: string }> {
+): Promise<SavedCustomerOrder> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is not configured for the storefront.");
 
@@ -338,6 +358,17 @@ export async function createCustomerOrder(
       ],
     );
 
+    const orderItems = input.items.map((item) => {
+      const product = products.get(item.productSlug);
+      if (!product) throw new OrderSubmissionError("A product is no longer available.", 409);
+      return {
+        name: product.name,
+        variant: item.optionLabel,
+        quantity: Number(item.quantity),
+        unitPriceCents: product.priceCents,
+      };
+    });
+
     for (const [index, item] of input.items.entries()) {
       const product = products.get(item.productSlug);
       if (!product) throw new OrderSubmissionError("A product is no longer available.", 409);
@@ -385,7 +416,20 @@ export async function createCustomerOrder(
 
     await client.query("COMMIT");
     transactionStarted = false;
-    return { orderId, trackingToken };
+    return {
+      orderId,
+      trackingToken,
+      fullName: input.fullName,
+      email: input.email,
+      streetAddress: input.streetAddress,
+      city: input.city,
+      postalCode: input.postalCode,
+      paymentMethod: input.paymentMethod,
+      createdAt: timestamp,
+      subtotalCents,
+      totalCents: subtotalCents,
+      items: orderItems,
+    };
   } catch (error) {
     if (transactionStarted && client) {
       try {
